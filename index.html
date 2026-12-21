@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#14274e">
+  <title>Money Tracker</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <!-- Icons (inline, so no internet is needed) -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      <symbol id="i-wallet" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M3 7.5A2.5 2.5 0 0 1 5.5 5H18v3M3 7.5V18a2 2 0 0 0 2 2h14a1 1 0 0 0 1-1v-3M3 7.5A2.5 2.5 0 0 0 5.5 10H19a1 1 0 0 1 1 1v2m0 0h-4a1.5 1.5 0 0 0 0 3h4"/></symbol>
+      <symbol id="i-sun" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></g></symbol>
+      <symbol id="i-chart" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 20h16"/><path d="M7 16v-5M12 16V6M17 16v-8"/></g></symbol>
+      <symbol id="i-list" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r=".8" fill="currentColor"/><circle cx="4.5" cy="12" r=".8" fill="currentColor"/><circle cx="4.5" cy="18" r=".8" fill="currentColor"/></g></symbol>
+      <symbol id="i-bank" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10l9-6 9 6"/><path d="M5 10v8M9.5 10v8M14.5 10v8M19 10v8M3 20h18"/></g></symbol>
+      <symbol id="i-income" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M6 13l6 6 6-6"/></g></symbol>
+      <symbol id="i-expense" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M6 11l6-6 6 6"/></g></symbol>
+      <symbol id="i-transfer" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h14M14 4l4 4-4 4"/><path d="M20 16H6M10 12l-4 4 4 4"/></g></symbol>
+      <symbol id="i-calendar" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3.5" y="5" width="17" height="15" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/></g></symbol>
+      <symbol id="i-trash" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></g></symbol>
+      <symbol id="i-edit" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16v4z"/></g></symbol>
+    </defs>
+  </svg>
+
+  <header class="site-header">
+    <div class="header-inner">
+      <div class="brand">
+        <span class="brand-icon"><svg><use href="#i-wallet"/></svg></span>
+        <div>
+          <h1>Money Tracker</h1>
+          <p class="sub">My personal notes only. Not connected to any bank.</p>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <div class="wrap">
+    <section class="summary">
+      <div class="card card-total">
+        <span class="label"><svg class="ic"><use href="#i-wallet"/></svg> Total balance</span>
+        <span class="value" id="sumTotal">฿0.00</span>
+        <span class="hint">All accounts</span>
+      </div>
+      <div class="card">
+        <span class="label"><span class="dot income-bg"><svg><use href="#i-income"/></svg></span> Income</span>
+        <span class="value income" id="sumIncome">฿0.00</span>
+        <span class="hint" id="lblMonthIncome">This month</span>
+      </div>
+      <div class="card">
+        <span class="label"><span class="dot expense-bg"><svg><use href="#i-expense"/></svg></span> Expenses</span>
+        <span class="value expense" id="sumExpense">฿0.00</span>
+        <span class="hint" id="lblMonthExpense">This month</span>
+      </div>
+    </section>
+
+    <nav class="tabs">
+      <button class="tab active" data-tab="today"><svg class="ic"><use href="#i-sun"/></svg><span>Today</span></button>
+      <button class="tab" data-tab="summary"><svg class="ic"><use href="#i-chart"/></svg><span>Summary</span></button>
+      <button class="tab" data-tab="history"><svg class="ic"><use href="#i-list"/></svg><span>Records</span></button>
+      <button class="tab" data-tab="accounts"><svg class="ic"><use href="#i-bank"/></svg><span>Accounts</span></button>
+    </nav>
+
+    <main>
+      <!-- TODAY -->
+      <section class="panel active" id="tab-today">
+        <div class="box">
+          <h2>Add a record</h2>
+          <div class="type-switch" id="typeSwitch">
+            <button type="button" data-type="expense" class="active"><svg class="ic"><use href="#i-expense"/></svg>Expense</button>
+            <button type="button" data-type="income"><svg class="ic"><use href="#i-income"/></svg>Income</button>
+            <button type="button" data-type="transfer"><svg class="ic"><use href="#i-transfer"/></svg>Transfer</button>
+          </div>
+
+          <form id="recordForm" autocomplete="off">
+            <div class="grid">
+              <label>Date
+                <input type="date" id="fDate" required>
+              </label>
+              <label>Amount (฿)
+                <input type="number" id="fAmount" min="0.01" step="0.01" inputmode="decimal" placeholder="0.00" required>
+              </label>
+
+              <label class="only-ie">Account
+                <select id="fAccount"></select>
+              </label>
+              <label class="only-ie">Category
+                <input type="text" id="fCategory" list="categoryList" placeholder="e.g. Food">
+                <datalist id="categoryList"></datalist>
+              </label>
+
+              <label class="only-tr">From account
+                <select id="fFrom"></select>
+              </label>
+              <label class="only-tr">To account
+                <select id="fTo"></select>
+              </label>
+
+              <label class="wide">Note
+                <input type="text" id="fNote" placeholder="Optional">
+              </label>
+            </div>
+            <p class="error" id="formError"></p>
+            <button type="submit" class="primary" id="saveBtn">Save expense</button>
+          </form>
+        </div>
+
+        <div class="box">
+          <div class="box-head">
+            <h2>What I paid for today</h2>
+            <span class="today-total">Spent today <strong class="expense" id="todayTotal">฿0.00</strong></span>
+          </div>
+          <ul class="list" id="todayList"></ul>
+        </div>
+      </section>
+
+      <!-- SUMMARY -->
+      <section class="panel" id="tab-summary">
+        <div class="seg" id="summarySwitch">
+          <button type="button" data-view="day" class="active"><svg class="ic"><use href="#i-calendar"/></svg>Daily</button>
+          <button type="button" data-view="month"><svg class="ic"><use href="#i-chart"/></svg>Monthly</button>
+        </div>
+
+        <!-- Daily -->
+        <div id="sumDayView">
+          <div class="box">
+            <div class="box-head">
+              <h2 id="dayTitle">Daily summary</h2>
+              <label class="inline">Day
+                <input type="date" id="sumDay">
+              </label>
+            </div>
+            <div class="big-stat">
+              <span class="label">Total spent</span>
+              <span class="big expense" id="dayTotal">฿0.00</span>
+              <span class="hint" id="dayCount"></span>
+            </div>
+          </div>
+
+          <div class="box">
+            <h2>Spending by category</h2>
+            <div class="bars" id="dayCats"></div>
+          </div>
+
+          <div class="box">
+            <h2>What I paid for</h2>
+            <ul class="list" id="dayList"></ul>
+          </div>
+        </div>
+
+        <!-- Monthly -->
+        <div id="sumMonthView" hidden>
+          <div class="box">
+            <div class="box-head">
+              <h2 id="monthTitle">Monthly summary</h2>
+              <label class="inline">Month
+                <input type="month" id="sumMonth">
+              </label>
+            </div>
+            <div class="stat-row">
+              <div class="stat">
+                <span class="label"><span class="dot income-bg"><svg><use href="#i-income"/></svg></span> Income</span>
+                <span class="big income" id="mIncome">฿0.00</span>
+              </div>
+              <div class="stat">
+                <span class="label"><span class="dot expense-bg"><svg><use href="#i-expense"/></svg></span> Expenses</span>
+                <span class="big expense" id="mExpense">฿0.00</span>
+              </div>
+              <div class="stat">
+                <span class="label"><svg class="ic"><use href="#i-wallet"/></svg> Left over</span>
+                <span class="big" id="mLeft">฿0.00</span>
+              </div>
+            </div>
+            <p class="hint note-small">Transfers between your own accounts are not counted here.</p>
+          </div>
+
+          <div class="box">
+            <h2>Spending by category</h2>
+            <div class="bars" id="monthCats"></div>
+          </div>
+
+          <div class="box">
+            <div class="box-head">
+              <h2>Spending per day</h2>
+              <span class="hint" id="topDay"></span>
+            </div>
+            <p class="hint note-small">Tap a day to see its details.</p>
+            <div class="bars days" id="monthDays"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- HISTORY -->
+      <section class="panel" id="tab-history">
+        <div class="box">
+          <div class="box-head">
+            <h2>All records</h2>
+            <label class="inline">Month
+              <input type="month" id="historyMonth">
+            </label>
+          </div>
+          <div class="month-stats" id="historyStats"></div>
+          <ul class="list" id="historyList"></ul>
+        </div>
+      </section>
+
+      <!-- ACCOUNTS -->
+      <section class="panel" id="tab-accounts">
+        <div class="box">
+          <h2>My accounts</h2>
+          <ul class="list" id="accountList"></ul>
+        </div>
+
+        <div class="box">
+          <h2>Add an account</h2>
+          <form id="accountForm" autocomplete="off">
+            <div class="grid">
+              <label>Name
+                <input type="text" id="aName" placeholder="e.g. KBank" required>
+              </label>
+              <label>Starting balance (฿)
+                <input type="number" id="aStart" step="0.01" inputmode="decimal" placeholder="0.00">
+              </label>
+            </div>
+            <p class="error" id="accountError"></p>
+            <button type="submit" class="primary">Add account</button>
+          </form>
+        </div>
+
+        <div class="box">
+          <h2>Backup</h2>
+          <p class="muted">Your data is saved in this browser. Download a backup now and then, in case the browser data is cleared.</p>
+          <div class="row">
+            <button type="button" class="btn" id="exportBtn">Download backup</button>
+            <label class="btn">Restore from backup
+              <input type="file" id="importFile" accept="application/json,.json" hidden>
+            </label>
+          </div>
+          <div class="backup-msg" id="backupMsg" role="status" hidden></div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div class="tooltip" id="tooltip" hidden></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
