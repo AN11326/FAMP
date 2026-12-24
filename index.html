@@ -87,8 +87,7 @@
                 <select id="fAccount"></select>
               </label>
               <label class="only-ie">Category
-                <input type="text" id="fCategory" list="categoryList" placeholder="e.g. Food">
-                <datalist id="categoryList"></datalist>
+                <input type="text" id="fCategory" name="category" data-cat-input data-cat-type="expense" placeholder="e.g. Food">
               </label>
 
               <label class="only-tr">From account
@@ -120,6 +119,7 @@
       <section class="panel" id="tab-summary">
         <div class="seg" id="summarySwitch">
           <button type="button" data-view="day" class="active"><svg class="ic"><use href="#i-calendar"/></svg>Daily</button>
+          <button type="button" data-view="week"><svg class="ic"><use href="#i-list"/></svg>Weekly</button>
           <button type="button" data-view="month"><svg class="ic"><use href="#i-chart"/></svg>Monthly</button>
         </div>
 
@@ -147,6 +147,55 @@
           <div class="box">
             <h2>What I paid for</h2>
             <ul class="list" id="dayList"></ul>
+          </div>
+        </div>
+
+        <!-- Weekly (Monday to Sunday) -->
+        <div id="sumWeekView" hidden>
+          <div class="box">
+            <div class="box-head">
+              <div>
+                <h2 id="weekTitle">Weekly summary</h2>
+                <span class="hint" id="weekSub">Monday to Sunday</span>
+              </div>
+              <div class="week-nav">
+                <button type="button" class="btn-sm week-step" id="weekPrev" title="Last week" aria-label="Last week">‹</button>
+                <label class="inline" title="Pick any day to see its week">
+                  <span class="sr-only">Pick a day in the week</span>
+                  <input type="date" id="sumWeek">
+                </label>
+                <button type="button" class="btn-sm week-step" id="weekNext" title="Next week" aria-label="Next week">›</button>
+              </div>
+            </div>
+            <div class="stat-row">
+              <div class="stat">
+                <span class="label"><span class="dot income-bg"><svg><use href="#i-income"/></svg></span> Income</span>
+                <span class="big income" id="wIncome">฿0.00</span>
+              </div>
+              <div class="stat">
+                <span class="label"><span class="dot expense-bg"><svg><use href="#i-expense"/></svg></span> Expenses</span>
+                <span class="big expense" id="wExpense">฿0.00</span>
+              </div>
+              <div class="stat">
+                <span class="label"><svg class="ic"><use href="#i-wallet"/></svg> Left over</span>
+                <span class="big" id="wLeft">฿0.00</span>
+              </div>
+            </div>
+            <p class="hint note-small">Transfers between your own accounts are not counted here.</p>
+          </div>
+
+          <div class="box">
+            <h2>Spending by category</h2>
+            <div class="bars" id="weekCats"></div>
+          </div>
+
+          <div class="box">
+            <div class="box-head">
+              <h2>Spending per day</h2>
+              <span class="hint" id="weekTopDay"></span>
+            </div>
+            <p class="hint note-small">Tap a day to see its details.</p>
+            <div class="bars days" id="weekDays"></div>
           </div>
         </div>
 
@@ -231,7 +280,7 @@
 
         <div class="box">
           <h2>Backup</h2>
-          <p class="muted">Your data is saved in this browser. Download a backup now and then, in case the browser data is cleared.</p>
+          <p class="muted" id="backupNote">Your data is saved in this browser. Download a backup now and then, in case the browser data is cleared.</p>
           <div class="row">
             <button type="button" class="btn" id="exportBtn">Download backup</button>
             <label class="btn">Restore from backup
@@ -241,10 +290,14 @@
           <div class="backup-msg" id="backupMsg" role="status" hidden></div>
         </div>
       </section>
+
     </main>
   </div>
 
   <div class="tooltip" id="tooltip" hidden></div>
+
+  <!-- Category list that opens under a Category box -->
+  <ul class="cat-menu" id="catMenu" role="listbox" aria-label="Categories" hidden></ul>
 
   <script src="app.js"></script>
 </body>

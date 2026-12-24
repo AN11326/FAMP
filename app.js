@@ -1,19 +1,30 @@
-// Money Tracker — personal notes only. All data lives in this browser (localStorage).
+// Money Tracker — personal notes only. Not connected to any bank.
+// All data lives in this browser (localStorage).
 // Amounts are stored as whole satang (1 baht = 100 satang) to avoid rounding errors.
 
 (function () {
   "use strict";
 
-  const STORAGE_KEY = "moneyTracker.v1";
+  const STORAGE_KEY = "moneyTracker.v1";      // browser data (same key as always)
 
   const EXPENSE_CATEGORIES = ["Food", "Drinks", "Transport", "Shopping", "Bills", "Rent", "Health", "Fun", "Family", "Other"];
   const INCOME_CATEGORIES = ["Salary", "Bonus", "Sales", "Gift", "Interest", "Refund", "Other"];
 
   // ---------- Data ----------
 
-  let data = load();
+  // First run: a few example accounts the user can rename or delete.
+  function defaultData() {
+    return {
+      accounts: [
+        { id: uid(), name: "Cash", start: 0 },
+        { id: uid(), name: "KBank", start: 0 },
+      ],
+      records: [],
+    };
+  }
 
-  function load() {
+  // The data saved in this browser, or null if there is none.
+  function readLocal() {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
       if (raw) {
@@ -23,15 +34,10 @@
     } catch (e) {
       console.error("Could not read saved data", e);
     }
-    // First run: a few example accounts the user can rename or delete.
-    return {
-      accounts: [
-        { id: uid(), name: "Cash", start: 0 },
-        { id: uid(), name: "KBank", start: 0 },
-      ],
-      records: [],
-    };
+    return null;
   }
+
+  let data = readLocal() || defaultData();
 
   function save() {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
@@ -129,6 +135,9 @@
     renderHistory();
     renderAccounts();
     renderSummaryTab();
+    focusRecordEdit();
+    // A redraw can replace the Category box the list belonged to.
+    if (catInput && !document.body.contains(catInput)) closeCatMenu();
   }
 
   function icon(id) {
@@ -160,6 +169,7 @@
   }
 
   function recordRow(r) {
+    if (editingRecord && editingRecord.id === r.id) return recordEditRow(r);
     let title, meta, amountHtml;
     const note = r.note ? " · " + escapeHtml(r.note) : "";
     if (r.type === "transfer") {
@@ -182,8 +192,144 @@
       ${amountHtml}
       ${pendingIs("record", r.id)
         ? confirmHtml("Delete this record?", `data-confirm-delete-record="${r.id}"`)
-        : `<button type="button" class="icon-btn" data-delete-record="${r.id}" title="Delete this record">${icon("i-trash")}<span>Delete</span></button>`}
+        : `<button type="button" class="icon-btn plain" data-edit-record="${r.id}" title="Edit this record">${icon("i-edit")}<span>Edit</span></button>
+           <button type="button" class="icon-btn" data-delete-record="${r.id}" title="Delete this record">${icon("i-trash")}<span>Delete</span></button>`}
     </li>`;
+  }
+
+  // ---------- Edit a record (small form inside the list, not a pop-up) ----------
+  // { id, draft: { date, amount, account, category, note, from, to }, error }
+  let editingRecord = null;
+
+  function startRecordEdit(id) {
+    const r = data.records.find((x) => x.id === id);
+    if (!r) return;
+    editing = null;
+    pendingDelete = null;
+    editingRecord = {
+      id,
+      draft: {
+        date: r.date,
+        amount: (r.amount / 100).toFixed(2),
+        account: r.account || "",
+        category: r.category || "",
+        note: r.note || "",
+        from: r.from || "",
+        to: r.to || "",
+      },
+      error: "",
+      focus: true,
+    };
+    renderAll();
+  }
+
+  function accountOptions(selected) {
+    let html = data.accounts.map((a) =>
+      `<option value="${a.id}"${a.id === selected ? " selected" : ""}>${escapeHtml(a.name)}</option>`).join("");
+    // The record's account was deleted: still show it, so nothing changes by accident.
+    if (selected && !data.accounts.some((a) => a.id === selected)) {
+      html = `<option value="${escapeHtml(selected)}" selected>(deleted account)</option>` + html;
+    }
+    return html;
+  }
+
+  function recordEditRow(r) {
+    const d = editingRecord.draft;
+    const isTransfer = r.type === "transfer";
+    const typeName = isTransfer ? "transfer" : r.type;
+    const fields = isTransfer
+      ? `<label>From account<select name="from">${accountOptions(d.from)}</select></label>
+         <label>To account<select name="to">${accountOptions(d.to)}</select></label>`
+      : `<label>Account<select name="account">${accountOptions(d.account)}</select></label>
+         <label>Category<input type="text" name="category" data-cat-input data-cat-type="${r.type}"
+           value="${escapeHtml(d.category)}" placeholder="${r.type === "income" ? "e.g. Salary" : "e.g. Food"}"></label>`;
+    return `<li class="editing rec-editing">
+      <span class="type-ic ${r.type}-bg">${icon("i-" + r.type)}</span>
+      <form class="rec-edit" data-record-form="${r.id}" autocomplete="off" novalidate>
+        <p class="rec-edit-title">Edit ${typeName}</p>
+        <div class="rec-edit-grid">
+          <label>Date<input type="date" name="date" value="${escapeHtml(d.date)}" required></label>
+          <label>Amount (฿)<input type="number" name="amount" min="0.01" step="0.01" inputmode="decimal" value="${escapeHtml(d.amount)}" required></label>
+          ${fields}
+          <label class="wide">Note<input type="text" name="note" value="${escapeHtml(d.note)}" placeholder="Optional"></label>
+        </div>
+        <p class="error rec-edit-error" role="alert">${escapeHtml(editingRecord.error)}</p>
+        <div class="inline-actions">
+          <button type="submit" class="btn-sm primary-sm">Save</button>
+          <button type="button" class="btn-sm" data-cancel-record-edit>Cancel</button>
+        </div>
+      </form>
+    </li>`;
+  }
+
+  function saveRecordEdit(form) {
+    const r = data.records.find((x) => x.id === editingRecord.id);
+    if (!r) { editingRecord = null; renderAll(); return; }
+    const f = form.elements;
+    const d = editingRecord.draft;
+    const showError = (msg) => {
+      editingRecord.error = msg;
+      for (const el of document.querySelectorAll(`[data-record-form="${r.id}"] .rec-edit-error`)) el.textContent = msg;
+    };
+
+    const amount = toSatang(d.amount);
+    if (!d.date) return showError("Please choose a date.");
+    if (!(amount > 0) || (f.amount.validity && f.amount.validity.badInput)) return showError("Please enter an amount greater than 0.");
+
+    if (r.type === "transfer") {
+      if (!d.from || !d.to) return showError("Please choose both accounts.");
+      if (d.from === d.to) return showError("\"From\" and \"To\" must be different accounts.");
+      r.from = d.from;
+      r.to = d.to;
+    } else {
+      if (!d.account) return showError("Please choose an account.");
+      r.account = d.account;
+      r.category = d.category.trim() || "Other";
+    }
+    r.date = d.date;
+    r.amount = amount;
+    r.note = d.note.trim();
+
+    editingRecord = null;
+    save();
+    renderAll();
+  }
+
+  // Keep what is typed, so a re-draw (for example coming back to the page) does not lose it.
+  document.addEventListener("input", (e) => {
+    const form = e.target.closest && e.target.closest("[data-record-form]");
+    if (!form || !editingRecord || !e.target.name) return;
+    editingRecord.draft[e.target.name] = e.target.value;
+    // The same record can be open in two lists: keep both forms the same.
+    for (const other of document.querySelectorAll(`[data-record-form="${editingRecord.id}"]`)) {
+      if (other !== form && other.elements[e.target.name]) other.elements[e.target.name].value = e.target.value;
+    }
+  });
+  document.addEventListener("change", (e) => {
+    const form = e.target.closest && e.target.closest("[data-record-form]");
+    if (form && editingRecord && e.target.name) editingRecord.draft[e.target.name] = e.target.value;
+  });
+  document.addEventListener("submit", (e) => {
+    if (!e.target.matches("[data-record-form]")) return;
+    e.preventDefault();
+    if (editingRecord) saveRecordEdit(e.target);
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && editingRecord && e.target.closest && e.target.closest("[data-record-form]")) {
+      editingRecord = null;
+      renderAll();
+    }
+  });
+
+  // Put the cursor in the first box of a newly opened edit form (in the visible tab).
+  function focusRecordEdit() {
+    if (!editingRecord || !editingRecord.focus) return;
+    const form = document.querySelector(`.panel.active [data-record-form="${editingRecord.id}"]`);
+    if (form) {
+      editingRecord.focus = false;
+      form.elements.amount.focus();
+      form.elements.amount.select();
+    }
   }
 
   // ---------- In-page confirmations (instead of browser pop-ups) ----------
@@ -370,8 +516,7 @@
       b.classList.toggle("active", b.dataset.type === type);
     }
     $("recordForm").classList.toggle("mode-transfer", type === "transfer");
-    const cats = type === "income" ? INCOME_CATEGORIES : EXPENSE_CATEGORIES;
-    $("categoryList").innerHTML = cats.map((c) => `<option value="${escapeHtml(c)}">`).join("");
+    $("fCategory").dataset.catType = type;
     $("fCategory").placeholder = type === "income" ? "e.g. Salary" : "e.g. Food";
     $("saveBtn").textContent = "Save " + type;
     $("formError").textContent = "";
@@ -450,8 +595,14 @@
     if (!btn) return;
     const d = btn.dataset;
 
-    if (d.deleteRecord) {
+    if (d.editRecord) {
+      startRecordEdit(d.editRecord);
+    } else if (d.cancelRecordEdit !== undefined) {
+      editingRecord = null;
+      renderAll();
+    } else if (d.deleteRecord) {
       editing = null;
+      editingRecord = null;
       pendingDelete = { kind: "record", id: d.deleteRecord };
       renderAll();
     } else if (d.confirmDeleteRecord) {
@@ -460,6 +611,7 @@
       save();
       renderAll();
     } else if (d.renameAccount) {
+      editingRecord = null;
       startEdit(d.renameAccount, "name");
     } else if (d.editStart) {
       startEdit(d.editStart, "start");
@@ -501,31 +653,123 @@
     return [...map].map(([name, total]) => ({ name, total })).sort((a, b) => b.total - a.total);
   }
 
-  function categoryBarsHtml(cats) {
-    if (!cats.length) return `<p class="empty-note muted">No spending to show.</p>`;
-    const max = cats[0].total;
-    const sum = cats.reduce((s, c) => s + c.total, 0);
-    return cats.map((c) => {
-      const pct = Math.round((c.total / sum) * 100);
-      const w = Math.max(1, (c.total / max) * 100);
-      const tip = `${escapeHtml(c.name)}: ${baht(c.total)} (${pct}% of spending)`;
-      return `<div class="bar-row" data-tip="${tip}">
-        <span class="bar-label">${escapeHtml(c.name)}</span>
-        <div class="bar-track"><div class="bar-fill" style="width:${w}%"></div></div>
-        <span class="bar-val">${baht(c.total)}<span class="bar-pct">${pct}%</span></span>
-      </div>`;
-    }).join("");
+  // ---------- Donut chart ----------
+  // Six colors chosen so that neighbouring slices stay easy to tell apart,
+  // also for colour-blind readers. Anything past six goes into a gray "Other".
+  const DONUT_COLORS = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17"];
+  const OTHER_COLOR = "#98a2b3";
+
+  // Each category keeps the SAME color everywhere (day and month), based on
+  // how much was spent in it overall. So "Food" does not change color between months.
+  function categoryColorSlots() {
+    const all = categoryTotals(expensesBy(() => true)).filter((c) => c.name !== "Other");
+    const slots = new Map();
+    all.slice(0, DONUT_COLORS.length).forEach((c, i) => slots.set(c.name, i));
+    return slots;
   }
+
+  // Groups for the donut: colored categories in color order, then "Other".
+  function donutGroups(expenses) {
+    const slots = categoryColorSlots();
+    const groups = [];
+    let other = null;
+    for (const c of categoryTotals(expenses)) {
+      if (slots.has(c.name)) {
+        groups.push({ name: c.name, total: c.total, slot: slots.get(c.name), color: DONUT_COLORS[slots.get(c.name)] });
+      } else {
+        if (!other) other = { name: "Other", total: 0, slot: 99, color: OTHER_COLOR, parts: [] };
+        other.total += c.total;
+        if (c.name !== "Other") other.parts.push(c.name);
+      }
+    }
+    groups.sort((a, b) => a.slot - b.slot);
+    if (other) groups.push(other);
+    return groups;
+  }
+
+  function pctText(part, total) {
+    const p = (part / total) * 100;
+    return p > 0 && p < 1 ? "<1%" : Math.round(p) + "%";
+  }
+
+  // One ring slice as an SVG path (angles in radians, 0 = top, clockwise).
+  function arcPath(cx, cy, rOut, rIn, a0, a1) {
+    const pt = (r, a) => [cx + r * Math.sin(a), cy - r * Math.cos(a)].map((n) => n.toFixed(2)).join(" ");
+    const large = a1 - a0 > Math.PI ? 1 : 0;
+    return `M${pt(rOut, a0)} A${rOut} ${rOut} 0 ${large} 1 ${pt(rOut, a1)} ` +
+           `L${pt(rIn, a1)} A${rIn} ${rIn} 0 ${large} 0 ${pt(rIn, a0)} Z`;
+  }
+
+  function donutHtml(expenses, centerLabel, small) {
+    const groups = donutGroups(expenses);
+    const total = groups.reduce((s, g) => s + g.total, 0);
+    const cx = 100, cy = 100, rOut = 96, rIn = small ? 66 : 64;
+
+    let rings;
+    if (!total) {
+      rings = `<circle cx="${cx}" cy="${cy}" r="${(rOut + rIn) / 2}" fill="none" stroke="#e9edf3" stroke-width="${rOut - rIn}"/>`;
+    } else {
+      let a = 0;
+      rings = groups.map((g, i) => {
+        const tip = `${g.name}: ${baht(g.total)} (${pctText(g.total, total)})` +
+          (g.parts && g.parts.length ? ` · ${g.parts.join(", ")}` : "");
+        const attrs = `fill="${g.color}" class="slice" data-key="${i}" data-tip="${escapeHtml(tip)}"`;
+        if (groups.length === 1) {
+          // A full ring cannot be drawn as one arc: draw two halves.
+          return `<path ${attrs} d="${arcPath(cx, cy, rOut, rIn, 0, Math.PI)} ${arcPath(cx, cy, rOut, rIn, Math.PI, 2 * Math.PI - 1e-6)}"/>`;
+        }
+        const a0 = a;
+        a += (g.total / total) * 2 * Math.PI;
+        return `<path ${attrs} d="${arcPath(cx, cy, rOut, rIn, a0, a)}"/>`;
+      }).join("");
+    }
+
+    const legend = total
+      ? groups.map((g, i) => `<li data-key="${i}" data-tip="${escapeHtml(`${g.name}: ${baht(g.total)} (${pctText(g.total, total)})`)}">
+          <span class="swatch" style="background:${g.color}"></span>
+          <span class="lg-name">${escapeHtml(g.name)}${g.parts && g.parts.length ? `<span class="lg-sub">${escapeHtml(g.parts.join(", "))}</span>` : ""}</span>
+          <span class="lg-amt">${baht(g.total)}</span>
+          <span class="lg-pct">${pctText(g.total, total)}</span>
+        </li>`).join("")
+      : `<li class="lg-empty">No spending to show.</li>`;
+
+    return `<div class="donut-wrap${small ? " small" : ""}">
+      <div class="donut">
+        <svg viewBox="0 0 200 200" role="img" aria-label="Spending by category, total ${baht(total)}">${rings}</svg>
+        <div class="donut-center">
+          <span class="dc-label">${escapeHtml(centerLabel)}</span>
+          <span class="dc-value">${baht(total)}</span>
+        </div>
+      </div>
+      <ul class="legend">${legend}</ul>
+    </div>`;
+  }
+
+  // Hovering a slice highlights its row in the list, and the other way round.
+  function donutHover(e) {
+    const wrap = e.target.closest && e.target.closest(".donut-wrap");
+    for (const w of document.querySelectorAll(".donut-wrap.hovering")) {
+      if (w !== wrap) w.classList.remove("hovering");
+    }
+    if (!wrap) return;
+    const hit = e.target.closest("[data-key]");
+    const key = hit ? hit.dataset.key : null;
+    wrap.classList.toggle("hovering", key !== null);
+    for (const el of wrap.querySelectorAll("[data-key]")) el.classList.toggle("on", el.dataset.key === key);
+  }
+  document.addEventListener("mouseover", donutHover);
 
   function renderSummaryTab() {
     if (!$("sumDay").value) $("sumDay").value = todayStr();
     if (!$("sumMonth").value) $("sumMonth").value = thisMonth();
     $("sumDayView").hidden = summaryView !== "day";
+    $("sumWeekView").hidden = summaryView !== "week";
     $("sumMonthView").hidden = summaryView !== "month";
     for (const b of $("summarySwitch").querySelectorAll("button")) {
       b.classList.toggle("active", b.dataset.view === summaryView);
     }
     renderDaySummary();
+    renderWeekSummary();
     renderMonthSummary();
   }
 
@@ -538,7 +782,7 @@
     $("dayTitle").textContent = day === todayStr() ? "Today" : prettyDate(day);
     $("dayTotal").textContent = baht(total);
     $("dayCount").textContent = items.length === 1 ? "1 payment" : `${items.length} payments`;
-    $("dayCats").innerHTML = categoryBarsHtml(categoryTotals(items));
+    $("dayCats").innerHTML = donutHtml(items, "Spent", true);
     $("dayList").innerHTML = items.length
       ? items.map((r) => recordRow(r)).join("")
       : `<li class="empty">No spending on this day.</li>`;
@@ -557,32 +801,36 @@
     $("mLeft").className = "big " + (left >= 0 ? "income" : "expense");
 
     const expenses = expensesBy((r) => r.date.startsWith(ym));
-    $("monthCats").innerHTML = categoryBarsHtml(categoryTotals(expenses));
+    $("monthCats").innerHTML = donutHtml(expenses, "Spent in " + prettyMonth(ym).split(" ")[0]);
 
     // One row for every day of the month (up to today for the current month).
     const [y, m] = ym.split("-").map(Number);
     let lastDay = new Date(y, m, 0).getDate();
     if (ym === thisMonth()) lastDay = new Date().getDate();
 
-    const perDay = new Map();
-    for (const r of expenses) perDay.set(r.date, (perDay.get(r.date) || 0) + r.amount);
-
-    const days = [];
-    for (let d = 1; d <= lastDay; d++) {
-      const date = `${ym}-${pad(d)}`;
-      days.push({ date, total: perDay.get(date) || 0 });
-    }
-
-    const max = days.reduce((mx, d) => Math.max(mx, d.total), 0);
-    const top = max > 0 ? days.find((d) => d.total === max) : null;
-    $("topDay").innerHTML = top ? `Highest: <strong>${shortDate(top.date)}</strong> · ${baht(top.total)}` : "";
+    const dates = [];
+    for (let d = 1; d <= lastDay; d++) dates.push(`${ym}-${pad(d)}`);
 
     if (ym > thisMonth()) {
+      $("topDay").innerHTML = "";
       $("monthDays").innerHTML = `<p class="muted">This month has not started yet.</p>`;
       return;
     }
+    renderDayBars(dates, expenses, $("monthDays"), $("topDay"));
+  }
 
-    $("monthDays").innerHTML = days.map((d) => {
+  // "Spending per day" list (used by Weekly and Monthly): one row per date,
+  // a bar for the amount, and "Highest" on the day with the most spending.
+  function renderDayBars(dates, expenses, listEl, topEl) {
+    const perDay = new Map();
+    for (const r of expenses) perDay.set(r.date, (perDay.get(r.date) || 0) + r.amount);
+    const days = dates.map((date) => ({ date, total: perDay.get(date) || 0 }));
+
+    const max = days.reduce((mx, d) => Math.max(mx, d.total), 0);
+    const top = max > 0 ? days.find((d) => d.total === max) : null;
+    topEl.innerHTML = top ? `Highest: <strong>${shortDate(top.date)}</strong> · ${baht(top.total)}` : "";
+
+    listEl.innerHTML = days.map((d) => {
       const isTop = top && d.date === top.date;
       const w = max ? (d.total / max) * 100 : 0;
       const cls = (d.total === 0 ? " zero" : "") + (isTop ? " top" : "");
@@ -594,6 +842,80 @@
       </div>`;
     }).join("");
   }
+
+  // ---------- Weekly summary (Monday to Sunday) ----------
+
+  function parseYmd(ymd) {
+    const [y, m, d] = ymd.split("-").map(Number);
+    return new Date(y, m - 1, d);
+  }
+  function toYmd(dt) {
+    return dt.getFullYear() + "-" + pad(dt.getMonth() + 1) + "-" + pad(dt.getDate());
+  }
+  function addDays(ymd, n) {
+    const dt = parseYmd(ymd);
+    dt.setDate(dt.getDate() + n);
+    return toYmd(dt);
+  }
+  // The Monday of the week that contains this day.
+  function mondayOf(ymd) {
+    const dt = parseYmd(ymd);
+    return addDays(ymd, -((dt.getDay() + 6) % 7));
+  }
+
+  // "14–20 Dec 2026", "30 Nov – 6 Dec 2026" or "28 Dec 2026 – 3 Jan 2027"
+  function weekRangeText(start, end) {
+    const a = parseYmd(start), b = parseYmd(end);
+    const mon = (dt) => dt.toLocaleDateString("en-GB", { month: "short" });
+    if (a.getFullYear() !== b.getFullYear()) {
+      return `${a.getDate()} ${mon(a)} ${a.getFullYear()} – ${b.getDate()} ${mon(b)} ${b.getFullYear()}`;
+    }
+    if (a.getMonth() !== b.getMonth()) {
+      return `${a.getDate()} ${mon(a)} – ${b.getDate()} ${mon(b)} ${b.getFullYear()}`;
+    }
+    return `${a.getDate()}–${b.getDate()} ${mon(b)} ${b.getFullYear()}`;
+  }
+
+  let weekStart = mondayOf(todayStr());
+
+  function renderWeekSummary() {
+    const start = weekStart;
+    const end = addDays(start, 6);
+    const inWeek = (r) => r.date >= start && r.date <= end;
+
+    // Transfers are skipped: only income and expense count.
+    let income = 0, expense = 0;
+    for (const r of data.records) {
+      if (!inWeek(r)) continue;
+      if (r.type === "income") income += r.amount;
+      else if (r.type === "expense") expense += r.amount;
+    }
+    const left = income - expense;
+
+    const thisWeek = start === mondayOf(todayStr());
+    $("weekTitle").textContent = weekRangeText(start, end);
+    $("weekSub").textContent = thisWeek ? "This week · Monday to Sunday" : "Monday to Sunday";
+    $("sumWeek").value = start;
+    $("wIncome").textContent = baht(income);
+    $("wExpense").textContent = baht(expense);
+    $("wLeft").textContent = baht(left);
+    $("wLeft").className = "big " + (left >= 0 ? "income" : "expense");
+
+    const expenses = expensesBy(inWeek);
+    $("weekCats").innerHTML = donutHtml(expenses, thisWeek ? "Spent this week" : "Spent in this week");
+
+    const dates = [];
+    for (let i = 0; i < 7; i++) dates.push(addDays(start, i));
+    renderDayBars(dates, expenses, $("weekDays"), $("weekTopDay"));
+  }
+
+  $("weekPrev").addEventListener("click", () => { weekStart = addDays(weekStart, -7); renderWeekSummary(); });
+  $("weekNext").addEventListener("click", () => { weekStart = addDays(weekStart, 7); renderWeekSummary(); });
+  // Picking any day shows the week (Monday–Sunday) that contains it.
+  $("sumWeek").addEventListener("change", () => {
+    if ($("sumWeek").value) weekStart = mondayOf($("sumWeek").value);
+    renderWeekSummary();
+  });
 
   function shortDate(ymd) {
     const [y, m, d] = ymd.split("-").map(Number);
@@ -609,8 +931,8 @@
   $("sumDay").addEventListener("change", renderDaySummary);
   $("sumMonth").addEventListener("change", renderMonthSummary);
 
-  // Tap a day in the monthly list to open its daily summary.
-  $("monthDays").addEventListener("click", (e) => {
+  // Tap a day in the weekly or monthly list to open its daily summary.
+  function openDayFromList(e) {
     const row = e.target.closest("[data-day]");
     if (!row) return;
     $("sumDay").value = row.dataset.day;
@@ -618,13 +940,15 @@
     hideTip();
     renderSummaryTab();
     window.scrollTo({ top: $("tab-summary").offsetTop - 10, behavior: "smooth" });
-  });
+  }
+  $("monthDays").addEventListener("click", openDayFromList);
+  $("weekDays").addEventListener("click", openDayFromList);
 
   // Hover tooltip for chart bars.
   const tipEl = $("tooltip");
   function hideTip() { tipEl.hidden = true; }
   document.addEventListener("mousemove", (e) => {
-    const row = e.target.closest && e.target.closest(".bar-row[data-tip]");
+    const row = e.target.closest && e.target.closest("[data-tip]");
     if (!row) return hideTip();
     tipEl.textContent = row.dataset.tip;
     tipEl.hidden = false;
@@ -641,6 +965,7 @@
     for (const b of document.querySelectorAll(".tab")) b.classList.toggle("active", b === btn);
     for (const p of document.querySelectorAll(".panel")) p.classList.toggle("active", p.id === "tab-" + btn.dataset.tab);
     editing = null;
+    editingRecord = null;
     pendingDelete = null;
     renderAll();
   });
@@ -713,6 +1038,7 @@
       data = pendingRestore;
       pendingRestore = null;
       editing = null;
+      editingRecord = null;
       pendingDelete = null;
       save();
       renderAll();
@@ -723,7 +1049,140 @@
     }
   });
 
+  // ---------- Category box: full list on click, and you can still type a new name ----------
+  // (The browser's own suggestion list only shows names that match what is already
+  // typed, so "Other" would only show "Other". This list always starts complete.)
+
+  // Built-in categories, plus any you have typed yourself (before "Other").
+  function allCategories(type) {
+    const base = type === "income" ? INCOME_CATEGORIES : EXPENSE_CATEGORIES;
+    const known = new Set(base.map((c) => c.toLowerCase()));
+    const mine = new Map();
+    for (const r of data.records) {
+      if (r.type !== type || !r.category) continue;
+      const key = r.category.toLowerCase();
+      if (!known.has(key) && !mine.has(key)) mine.set(key, r.category);
+    }
+    const extra = [...mine.values()].sort((a, b) => a.localeCompare(b));
+    const out = base.filter((c) => c !== "Other").concat(extra);
+    if (base.includes("Other")) out.push("Other");
+    return out;
+  }
+
+  const catMenu = $("catMenu");
+  let catInput = null;     // the Category box the list is open for
+  let catActive = -1;      // highlighted row (keyboard)
+  let catShown = [];       // names currently in the list
+
+  function openCatMenu(input, filter) {
+    catInput = input;
+    const all = allCategories(input.dataset.catType || "expense");
+    const f = (filter || "").trim().toLowerCase();
+    catShown = f ? all.filter((c) => c.toLowerCase().includes(f)) : all;
+    if (!catShown.length) return closeCatMenu();
+    const current = input.value.trim().toLowerCase();
+    catActive = catShown.findIndex((c) => c.toLowerCase() === current);
+    catMenu.innerHTML = catShown.map((c, i) =>
+      `<li role="option" id="catOpt${i}" data-i="${i}" class="${i === catActive ? "active" : ""}${c.toLowerCase() === current ? " current" : ""}"
+         aria-selected="${c.toLowerCase() === current}">${escapeHtml(c)}</li>`).join("");
+    catMenu.hidden = false;
+    input.setAttribute("aria-expanded", "true");
+    input.setAttribute("aria-controls", "catMenu");
+    placeCatMenu();
+    const act = catMenu.children[catActive];
+    if (act) act.scrollIntoView({ block: "nearest" });
+  }
+
+  function closeCatMenu() {
+    if (catInput) {
+      catInput.setAttribute("aria-expanded", "false");
+      catInput.removeAttribute("aria-activedescendant");
+    }
+    catMenu.hidden = true;
+    catInput = null;
+    catActive = -1;
+  }
+
+  function placeCatMenu() {
+    if (!catInput || !document.body.contains(catInput)) return closeCatMenu();
+    const r = catInput.getBoundingClientRect();
+    catMenu.style.left = (r.left + window.scrollX) + "px";
+    catMenu.style.top = (r.bottom + window.scrollY + 4) + "px";
+    catMenu.style.width = r.width + "px";
+  }
+
+  function highlightCat(i) {
+    if (!catShown.length) return;
+    catActive = (i + catShown.length) % catShown.length;
+    [...catMenu.children].forEach((li, n) => li.classList.toggle("active", n === catActive));
+    catMenu.children[catActive].scrollIntoView({ block: "nearest" });
+    catInput.setAttribute("aria-activedescendant", "catOpt" + catActive);
+  }
+
+  function chooseCat(i) {
+    const input = catInput;
+    if (!input || !catShown[i]) return;
+    input.value = catShown[i];
+    closeCatMenu();
+    // Tell the edit form the value changed (so it is remembered).
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+    input.focus();
+  }
+
+  const isCatInput = (el) => el && el.matches && el.matches("[data-cat-input]");
+
+  document.addEventListener("focusin", (e) => {
+    if (isCatInput(e.target)) {
+      e.target.setAttribute("role", "combobox");
+      e.target.setAttribute("aria-autocomplete", "list");
+      e.target.setAttribute("autocomplete", "off");
+      openCatMenu(e.target, "");
+    }
+  });
+  // Clicking the box again (after closing the list) opens the full list again.
+  document.addEventListener("click", (e) => {
+    if (isCatInput(e.target) && catMenu.hidden) openCatMenu(e.target, "");
+  });
+  // Typing narrows the list; any new name can still be typed.
+  document.addEventListener("input", (e) => {
+    if (isCatInput(e.target) && e.isTrusted !== false && document.activeElement === e.target) {
+      openCatMenu(e.target, e.target.value);
+    }
+  });
+  document.addEventListener("focusout", (e) => {
+    if (isCatInput(e.target)) setTimeout(() => { if (document.activeElement !== catInput) closeCatMenu(); }, 0);
+  });
+  document.addEventListener("keydown", (e) => {
+    if (!isCatInput(e.target)) return;
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      if (catMenu.hidden) openCatMenu(e.target, "");
+      else highlightCat(catActive + (e.key === "ArrowDown" ? 1 : -1));
+    } else if (e.key === "Enter" && !catMenu.hidden && catActive >= 0 &&
+               catShown[catActive].toLowerCase() !== e.target.value.trim().toLowerCase()) {
+      e.preventDefault(); // pick the highlighted name instead of saving the form
+      chooseCat(catActive);
+    } else if (e.key === "Escape" && !catMenu.hidden) {
+      e.stopImmediatePropagation(); // first Esc closes the list, not the edit form
+      closeCatMenu();
+    } else if (e.key === "Tab") {
+      closeCatMenu();
+    }
+  }, true);
+  // Keep focus in the box while choosing with the mouse or finger.
+  catMenu.addEventListener("mousedown", (e) => e.preventDefault());
+  catMenu.addEventListener("click", (e) => {
+    const li = e.target.closest("li[data-i]");
+    if (li) chooseCat(Number(li.dataset.i));
+  });
+  window.addEventListener("resize", placeCatMenu);
+  window.addEventListener("scroll", placeCatMenu, true);
+
   // ---------- Start ----------
+
+  // Remove the old sign-in setting (it is not data; records and accounts are untouched).
+  localStorage.removeItem("moneyTracker.mode");
 
   $("fDate").value = todayStr();
   setType("expense");
